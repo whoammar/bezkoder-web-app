@@ -1,54 +1,130 @@
 version: '3.8'
 
 services:
+
   mysqldb:
     image: mysql:5.7
     restart: unless-stopped
     env_file: ./.env
     environment:
-      - MYSQL_ROOT_PASSWORD=$MYSQLDB_ROOT_PASSWORD
-      - MYSQL_DATABASE=$MYSQLDB_DATABASE
+      - MYSQL_ROOT_PASSWORD=${MYSQLDB_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${MYSQLDB_DATABASE}
     ports:
-      - $MYSQLDB_LOCAL_PORT:$MYSQLDB_DOCKER_PORT
+      - "${MYSQLDB_LOCAL_PORT}:${MYSQLDB_DOCKER_PORT}"
     volumes:
       - db:/var/lib/mysql
     networks:
       - backend
-  
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+
   bezkoder-api:
     depends_on:
       - mysqldb
-    build: ./bezkoder-api
+    # build: ./bezkoder-api
+    image: whoammar/bezkoder-api:latest
     restart: unless-stopped
     env_file: ./.env
     ports:
-      - $NODE_LOCAL_PORT:$NODE_DOCKER_PORT
+      - "${NODE_LOCAL_PORT}:${NODE_DOCKER_PORT}"
     environment:
       - DB_HOST=mysqldb
-      - DB_USER=$MYSQLDB_USER
-      - DB_PASSWORD=$MYSQLDB_ROOT_PASSWORD
-      - DB_NAME=$MYSQLDB_DATABASE
-      - DB_PORT=$MYSQLDB_DOCKER_PORT
-      - CLIENT_ORIGIN=$CLIENT_ORIGIN
+      - DB_USER=${MYSQLDB_USER}
+      - DB_PASSWORD=${MYSQLDB_ROOT_PASSWORD}
+      - DB_NAME=${MYSQLDB_DATABASE}
+      - DB_PORT=${MYSQLDB_DOCKER_PORT}
+      - CLIENT_ORIGIN=${CLIENT_ORIGIN}
     networks:
       - backend
       - frontend
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 700M
+
 
   bezkoder-ui:
     depends_on:
       - bezkoder-api
-    build:
-      context: ./bezkoder-ui
-      args:
-        - REACT_APP_API_BASE_URL=$CLIENT_API_BASE_URL
+    image: whoammar/bezkoder-ui:latest
+    # build:
+    #   context: ./bezkoder-ui
+    #   args:
+    #     - REACT_APP_API_BASE_URL=${CLIENT_API_BASE_URL}
     ports:
-      - $REACT_LOCAL_PORT:$REACT_DOCKER_PORT
+      - "${REACT_LOCAL_PORT}:${REACT_DOCKER_PORT}"
     networks:
-      - frontend  
+      - frontend
 
-volumes: 
+
+# ---------------- MONITORING STACK ---------------- #
+
+  prometheus:
+    image: prom/prometheus
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    networks:
+      - backend
+
+
+  grafana:
+    image: grafana/grafana
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - backend
+
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor
+    container_name: cadvisor
+    ports:
+      - "8080:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    networks:
+      - backend
+
+
+  node-exporter:
+    image: prom/node-exporter
+    container_name: node-exporter
+    ports:
+      - "9100:9100"
+    networks:
+      - backend
+  portainer:
+    image: portainer/portainer-ce
+    container_name: portainer
+    restart: always
+    ports:
+      - "9000:9000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+
+
+volumes:
   db:
+  portainer_data:
+
 
 networks:
   backend:
   frontend:
+
+  
